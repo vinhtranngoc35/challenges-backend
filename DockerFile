@@ -1,0 +1,40 @@
+# -----------------------------------------------------------------
+# STAGE 1: BUILDER (Build and compile application)
+# Use Golang 1.25-alpine image to ensure Go 1.25 environment
+# -----------------------------------------------------------------
+FROM golang:1.25-alpine AS builder
+
+WORKDIR /app
+
+# Copy go.mod and go.sum first to leverage Docker cache
+COPY go.mod .
+COPY go.sum .
+RUN go mod tidy
+# IMPORTANT: Download and verify dependencies (Fix missing go.sum error)
+RUN go mod download
+
+# Copy entire source code
+COPY . .
+
+# Build application
+RUN go build -o main ./cmd/main.go
+
+# Stage 2: Final (Minimal runtime environment)
+FROM alpine:latest
+
+WORKDIR /app
+RUN apk update && apk add --no-cache tzdata
+# Copy built binary from builder stage
+COPY --from=builder /app/main .
+COPY --from=builder /app/assets /app/assets
+
+# Copy .env file (required for runtime)
+COPY .env .
+
+# If you use Volume, ensure storage directory exists
+# Example: if STORAGE_PATH=/app/tmp
+RUN mkdir -p /app/tmp
+
+EXPOSE 8080
+
+CMD ["./main"]

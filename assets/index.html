@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>API Backend Test (Vanilla JS)</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .container {
+            margin-bottom: 30px;
+            padding: 15px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        .response {
+            margin-top: 15px;
+            padding: 10px;
+            border: 1px solid #000;
+            white-space: pre-wrap;
+            background-color: #f4f4f4;
+        }
+
+        .error {
+            color: red;
+            font-weight: bold;
+        }
+
+        input[type="submit"], button {
+            padding: 10px 15px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            margin-right: 10px;
+        }
+
+        input[type="submit"] {
+            background-color: #007bff;
+            color: white;
+        }
+
+        .nav-button {
+            background-color: #6c757d;
+            color: white;
+        }
+
+        /* Hide/Show Component */
+        .auth-component {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+<h1>Go API Backend Test</h1>
+<hr>
+
+<div id="navGuest" style="margin-bottom: 20px;">
+    <button class="nav-button" onclick="showComponent('registerContainer')">Register</button>
+    <button class="nav-button" onclick="showComponent('loginContainer')">Login</button>
+</div>
+
+<div id="registerContainer" class="container auth-component">
+    <h3>📝 Register (POST /register)</h3>
+    <div style="margin-bottom: 15px; padding: 10px; background-color: #f8f9fa; border-radius: 4px;">
+        <label style="display: flex; align-items: center; cursor: pointer;">
+            <input type="checkbox" id="enableFERegisterValidation" checked style="margin-right: 8px;">
+            <span>Enable Frontend Validation</span>
+        </label>
+        <small style="display: block; margin-top: 5px; color: #666;">
+            When disabled, server will validate username/password requirements
+        </small>
+    </div>
+    <form id="registerForm">
+        <label for="regUsername">Username:</label>
+        <input type="text" id="regUsername" name="username"><br><br>
+        <label for="regPassword">Password:</label>
+        <input type="password" id="regPassword" name="password"><br><br>
+
+        <input type="submit" value="Register">
+    </form>
+    <div id="registerResponse" class="response"></div>
+</div>
+
+<div id="loginContainer" class="container auth-component">
+    <h3>🔑 Login (POST /login)</h3>
+    <div style="margin-bottom: 15px; padding: 10px; background-color: #f8f9fa; border-radius: 4px;">
+        <label style="display: flex; align-items: center; cursor: pointer;">
+            <input type="checkbox" id="enableFELoginValidation" checked style="margin-right: 8px;">
+            <span>Enable Frontend Validation</span>
+        </label>
+        <small style="display: block; margin-top: 5px; color: #666;">
+            When disabled, server will validate credentials
+        </small>
+    </div>
+    <form id="loginForm">
+        <label for="loginUsername">Username:</label>
+        <input type="text" id="loginUsername" name="username"><br><br>
+        <label for="loginPassword">Password:</label>
+        <input type="password" id="loginPassword" name="password"><br><br>
+
+        <input type="submit" value="Login">
+    </form>
+    <div id="loginResponse" class="response"></div>
+</div>
+
+<hr>
+
+<div id="uploadContainer" class="container auth-component">
+    <h3>⬆️ Upload File (POST /auth/upload - Requires Token)</h3>
+    <form id="logout" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <p>Active Token: <span id="accessTokenDisplay"></span></p>
+        <button class="nav-button" type="button" onclick="logout()">Logout</button>
+    </form>
+
+    <div style="margin-bottom: 15px; padding: 10px; background-color: #f8f9fa; border-radius: 4px;">
+        <label style="display: flex; align-items: center; cursor: pointer;">
+            <input type="checkbox" id="enableFEValidation" checked style="margin-right: 8px;">
+            <span>Enable Frontend Validation (Uncheck to test Server-side Validation)</span>
+        </label>
+        <small style="display: block; margin-top: 5px; color: #666;">
+            When disabled, frontend validation is skipped and server will validate the request
+        </small>
+    </div>
+
+    <form id="uploadForm">
+        <label for="fileData">Select image file (< 8MB):</label><br>
+        <input type="file" id="fileData" name="data" required><br><br>
+
+        <input type="submit" value="Upload">
+    </form>
+    <div id="uploadResponse" class="response"></div>
+</div>
+
+<script>
+    const API_BASE_URL = 'http://localhost:8080';
+    const accessTokenDisplay = document.getElementById('accessTokenDisplay');
+
+    // 🔑 Access Token (only stored in JS memory)
+    let currentAccessToken = '';
+
+    // Get all containers to manage display state
+    const allComponents = ['registerContainer', 'loginContainer', 'uploadContainer', 'navGuest'];
+
+    // ----------------------------------------------------------------------
+    // PART 1: UI AND STATE LOGIC
+    // ----------------------------------------------------------------------
+
+    function showComponent(componentId, hideAll = true) {
+        if (hideAll) {
+            allComponents.forEach(id => {
+                const element = document.getElementById(id);
+                if (element) {
+                    element.style.display = 'none';
+                }
+            });
+            // Show navigation button only when on Auth screen
+            document.getElementById('navGuest').style.display = (componentId === 'loginContainer' || componentId === 'registerContainer') ? 'flex' : 'none';
+        }
+
+        const targetElement = document.getElementById(componentId);
+        if (targetElement) {
+            targetElement.style.display = 'block';
+        }
+    }
+    async function callApiLogout(retryCount = 0) {
+        try {
+            console.log('Logging out...');
+            // Browser AUTOMATICALLY sends HTTP-Only Cookie containing Refresh Token
+            const response = await fetch(`${API_BASE_URL}/auth/logout`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${currentAccessToken}`
+                },
+                body: JSON.stringify({}), // Send empty body
+                credentials: 'include' // Required to send Cookie Cross-Origin
+            });
+
+            // Check if response is not JSON
+            let result = {};
+            const contentType = response.headers.get('content-type');
+            if (contentType && contentType.includes('application/json')) {
+                result = await response.json();
+            }
+
+            if (response.status === 401 && retryCount === 0) {
+                console.warn("Access Token expired (401). Trying Refresh Token...");
+
+                const refreshed = await refreshAccessToken();
+
+                if (refreshed) {
+                    return await callApiLogout(1);
+                }
+                return false;
+            }
+
+            if (response.ok) {
+                // Logout successful
+                console.log('Logout successful.');
+                return true;
+            } else {
+                console.warn('Error during logout:', result.error || response.statusText);
+                return false;
+            }
+        } catch (error) {
+            console.error('Connection error during logout:', error.message);
+            return false;
+        }
+    }
+    // ----------------------------------------------------------------------
+    // Refresh Token API call function
+    // ----------------------------------------------------------------------
+
+    async function refreshAccessToken() {
+        try {
+            console.log('Checking session...');
+            // Browser AUTOMATICALLY sends HTTP-Only Cookie containing Refresh Token
+            const response = await fetch(`${API_BASE_URL}/refresh`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({}), // Send empty body
+                credentials: 'include' // Required to send Cookie Cross-Origin
+            });
+
+            // Check if response is not JSON
+            let result = {};
+            const contentType = response.headers.get('content-type');
+            if (contentType && contentType.includes('application/json')) {
+                result = await response.json();
+            }
+
+            if (response.ok && result.access_token) {
+                // Update new Access Token to memory
+                currentAccessToken = result.access_token;
+                console.log('Session restored successfully.');
+                return true;
+            } else {
+                console.warn('Error restoring session:', result.error || response.statusText);
+                return false;
+            }
+        } catch (error) {
+            console.error('Connection error restoring session:', error.message);
+            return false;
+        }
+    }
+
+    // ----------------------------------------------------------------------
+    // Application initialization logic (Check persistence)
+    // ----------------------------------------------------------------------
+
+    async function initApp() {
+        // 1. Check persistence by calling refresh
+        const isRefreshed = await refreshAccessToken();
+
+        if (isRefreshed) {
+            // 2. If refresh successful, show Upload screen
+            accessTokenDisplay.textContent = currentAccessToken.substring(0, 30) + '...';
+            showComponent('uploadContainer');
+        } else {
+            // 3. If refresh failed (Refresh Token expired/doesn't exist) -> Logout
+            showComponent('loginContainer'); // Call logout without showing alert
+        }
+    }
+    async function logout(showAlert = true) {
+        await callApiLogout();
+        if (showAlert) {
+            alert('You have logged out.');
+            showComponent('loginContainer')
+            currentAccessToken = '';
+            accessTokenDisplay.textContent = '';
+            document.getElementById('loginResponse').textContent = '';
+        }
+    }
+
+    // Initialize application when script loads
+    document.addEventListener('DOMContentLoaded', initApp);
+
+
+    // ----------------------------------------------------------------------
+    // PART 2: API CALL LOGIC (Authentication)
+    // ----------------------------------------------------------------------
+
+    // Function to display response from Server (XSS fix: use textContent instead of innerHTML)
+    function displayResponse(elementId, response, isError = false) {
+        const element = document.getElementById(elementId);
+        element.classList.toggle('error', isError);
+        // Use textContent to avoid XSS instead of innerHTML
+        const content = isError
+            ? 'Error: ' + (response.error || JSON.stringify(response))
+            : 'Success: ' + JSON.stringify(response, null, 2);
+        element.textContent = content;
+    }
+
+    async function handleAuth(formId, endpoint, responseElementId) {
+        const form = document.getElementById(formId);
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            // Get validation toggle state
+            const validationToggleId = endpoint === 'register' 
+                ? 'enableFERegisterValidation' 
+                : 'enableFELoginValidation';
+            const enableFEValidation = document.getElementById(validationToggleId).checked;
+            
+            // Frontend validation (only if enabled)
+            if (enableFEValidation) {
+                const formData = new FormData(form);
+                const data = Object.fromEntries(formData.entries());
+                
+                // Basic validation
+                if (endpoint === 'register') {
+                    if (!data.username || data.username.trim() === '') {
+                        displayResponse(responseElementId, { error: 'Username is required' }, true);
+                        return;
+                    }
+                    if (!data.password || data.password.length < 6) {
+                        displayResponse(responseElementId, { error: 'Password must be at least 6 characters' }, true);
+                        return;
+                    }
+                } else {
+                    if (!data.username || data.username.trim() === '') {
+                        displayResponse(responseElementId, { error: 'Username is required' }, true);
+                        return;
+                    }
+                    if (!data.password || data.password.trim() === '') {
+                        displayResponse(responseElementId, { error: 'Password is required' }, true);
+                        return;
+                    }
+                }
+            } else {
+                // Show message that validation will be done by server
+                displayResponse(responseElementId, { message: 'Frontend validation disabled. Sending request to server for validation...' }, false);
+            }
+            
+            const formData = new FormData(form);
+            const data = Object.fromEntries(formData.entries());
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/${endpoint}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data),
+                    credentials: 'include' // Required for Server to set Cookie
+                });
+
+                // Check if response is not JSON
+                let result = {};
+                const contentType = response.headers.get('content-type');
+                if (contentType && contentType.includes('application/json')) {
+                    result = await response.json();
+                } else {
+                    result = { error: 'Response is not JSON' };
+                }
+
+                if (response.ok) {
+                    displayResponse(responseElementId, result, false);
+
+                    if (endpoint === 'register') {
+                        // After successful registration -> Switch to Login
+                        alert('Registration successful! Please login.');
+                        showComponent('loginContainer');
+                    }
+
+                    if (endpoint === 'login' && result.access_token) {
+                        // After successful login -> Save Token (Access Token) and switch to Upload
+                        currentAccessToken = result.access_token;
+
+                        initApp(); // Show Upload screen
+                        alert('Login successful! Session has been established.');
+                    }
+                } else {
+                    displayResponse(responseElementId, result, true);
+                }
+            } catch (error) {
+                displayResponse(responseElementId, {error: `Connection error: ${error.message}`}, true);
+            }
+        });
+    }
+
+    handleAuth('registerForm', 'register', 'registerResponse');
+    handleAuth('loginForm', 'login', 'loginResponse');
+
+
+    // ----------------------------------------------------------------------
+    // PART 3: API CALL LOGIC (Upload - Integrated Refresh Token Retry)
+    // ----------------------------------------------------------------------
+
+    // --- COMMON REQUEST FUNCTION WITH REFRESH HANDLING ---
+    async function sendAuthRequest(url, method = 'GET', body = null, retryCount = 0) {
+        if (!currentAccessToken) {
+            console.error("Error: Access Token does not exist.");
+            return;
+        }
+
+        const headers = {
+            'Authorization': `Bearer ${currentAccessToken}`
+        };
+
+        let finalBody = body;
+
+        // Handle Content-Type for body
+        if (body instanceof FormData) {
+            // DO NOT set Content-Type, browser will set multipart/form-data + boundary
+            // Skip JSON stringify
+        } else if (body) {
+            // If it's a regular JSON body
+            headers['Content-Type'] = 'application/json';
+            finalBody = JSON.stringify(body);
+        }
+
+        const response = await fetch(url, {
+            method: method,
+            headers: headers,
+            body: finalBody,
+            credentials: 'include'
+        });
+
+        // Handle 401 error: Unauthorized (Token expired)
+        // ONLY TRY REFRESH ONCE AND ONLY ON FIRST CALL (retryCount === 0)
+        if (response.status === 401 && retryCount === 0) {
+            console.warn("Access Token expired (401). Trying Refresh Token...");
+
+            const refreshed = await refreshAccessToken();
+
+            if (refreshed) {
+                // Retry original request second time with new Access Token
+                return sendAuthRequest(url, method, body, 1); // Use retryCount 1
+            } else {
+                // If refresh failed, switch to Login screen
+                showComponent('loginContainer');
+            }
+        } else if (response.status === 401 && retryCount === 1) {
+            // Retry (retryCount=1) still gets 401 -> Refresh Token also has issues. Logout.
+            console.error("Refresh Token is also invalid or expired. Please login again.");
+            showComponent('loginContainer');
+        }
+
+        return response; // Return original response or response after retry
+    }
+
+
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        if (!currentAccessToken) {
+            alert('Error: Access Token does not exist. Please login again.');
+            showComponent('loginContainer');
+            return;
+        }
+
+        const form = e.target;
+        const fileInput = document.getElementById('fileData');
+        const file = fileInput.files[0];
+
+        // Check if frontend validation is enabled
+        const enableFEValidation = document.getElementById('enableFEValidation').checked;
+
+        // Frontend validation (only if enabled)
+        if (enableFEValidation) {
+            // Validate file before upload
+            if (!file) {
+                displayResponse('uploadResponse', { error: 'Please select a file to upload' }, true);
+                return;
+            }
+
+            // Validate file size (8MB = 8 * 1024 * 1024 bytes)
+            const maxSize = 8 * 1024 * 1024; // 8MB
+            if (file.size > maxSize) {
+                displayResponse('uploadResponse', { error: `File too large. Maximum size: ${(maxSize / 1024 / 1024).toFixed(1)}MB` }, true);
+                return;
+            }
+
+            // Validate file type (only allow images)
+            const allowedTypes = ['image/jpeg', 'image/png', 'image/gif'];
+            if (!allowedTypes.includes(file.type)) {
+                displayResponse('uploadResponse', { error: `File type not allowed. Only accepted: ${allowedTypes.join(', ')}` }, true);
+                return;
+            }
+        } else {
+            // Frontend validation disabled - only check if file is selected
+            if (!file) {
+                displayResponse('uploadResponse', { error: 'Please select a file to upload' }, true);
+                return;
+            }
+            // Show message that validation will be done by server
+            displayResponse('uploadResponse', { message: 'Frontend validation disabled. Sending request to server for validation...' }, false);
+        }
+
+        const formData = new FormData(form);
+
+        try {
+            // CALL NEW FUNCTION WITH RETRY LOGIC
+            const response = await sendAuthRequest(`${API_BASE_URL}/auth/upload`, 'POST', formData);
+
+            // Handle case where refresh failed and logout (response may be undefined)
+            if (!response) return;
+
+            // Check if response is not JSON
+            let result = {};
+            const contentType = response.headers.get('content-type');
+            if (contentType && contentType.includes('application/json')) {
+                result = await response.json();
+            } else {
+                result = { error: 'Response is not JSON' };
+            }
+
+            if (response.ok) {
+                displayResponse('uploadResponse', result, false);
+            } else {
+                displayResponse('uploadResponse', result, true);
+            }
+        } catch (error) {
+            displayResponse('uploadResponse', {error: `Connection error: ${error.message}`}, true);
+        }
+    });
+
+</script>
+</body>
+</html>

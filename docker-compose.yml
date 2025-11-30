@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  # -----------------------------------------------------------------
+  # 1. PostgreSQL Database Service
+  # -----------------------------------------------------------------
+  db:
+    # Use official image, reviewers don't need to install Postgres locally.
+    image: postgres:15-alpine
+    container_name: postgres_db
+    restart: always
+    environment:
+      # Get environment variables from .env file (DB_USER, DB_PASSWORD, DB_NAME)
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+      ports: 5432
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Ensure DB is ready before Go application connects
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -----------------------------------------------------------------
+  # 2. Dịch vụ Ứng dụng Golang API (Sử dụng Go 1.25 qua Dockerfile)
+  # -----------------------------------------------------------------
+  app:
+    # This command will automatically find and build from Dockerfile, which specifies Go 1.25
+    build:
+      context: ./
+      dockerfile: DockerFile
+    container_name: golang_api
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      # Pass required environment variables
+      DB_HOST: db # Service name 'db'
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      JWT_SECRET: ${JWT_SECRET}
+      MAX_FILE_SIZE: ${MAX_FILE_SIZE}
+      ALLOWED_FILE_TYPES: ${ALLOWED_FILE_TYPES}
+      STORAGE_PATH: /app/tmp
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Directory to store uploaded files, linked with host.
+      - ./tmp:/app/tmp
+
+volumes:
+  postgres_data:
